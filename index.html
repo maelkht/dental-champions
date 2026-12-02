@@ -1,0 +1,610 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Dental Champions</title>
+<script src="https://unpkg.com/mqtt@5.10.1/dist/mqtt.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+<style>
+/* VOICE: TV quiz-show studio, festive and loud but readable on a projector
+   IDEA: a game-show set: big central screen, lit podiums, buzzers
+   PICTURE: the stage itself (screen + podiums) fills the page
+   COLOUR and TYPE: night-blue studio, gold lights, one colour per podium; Anton for titles, Inter for text
+   LAYOUT: round steps on top, question screen in the middle, podiums at the bottom */
+@import url('https://fonts.googleapis.com/css2?family=Anton&family=Inter:wght@400;600;800&display=swap');
+:root{--bg:#070b2a;--bg2:#13207a;--gold:#ffc83d;--ink:#fff;--muted:#a9b3e8;--ok:#2ecc71;--bad:#ff4d5e}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;min-height:100vh;color:var(--ink);font:16px/1.45 Inter,system-ui,sans-serif;overflow-x:clip;
+  background:radial-gradient(ellipse at 50% -10%,#3446c9 0%,var(--bg2) 30%,var(--bg) 70%) fixed}
+body::before{content:"";position:fixed;inset:0;pointer-events:none;
+  background:conic-gradient(from 200deg at 50% -5%,transparent 0 8deg,rgba(255,220,120,.10) 10deg 14deg,transparent 16deg 34deg,rgba(255,220,120,.08) 36deg 40deg,transparent 42deg 60deg,rgba(255,220,120,.10) 62deg 66deg,transparent 68deg)}
+.wrap{position:relative;max-width:1200px;margin:0 auto;padding:16px max(3vw,12px) 24px}
+h1{font-family:Anton,Impact,sans-serif;font-weight:400;letter-spacing:1px;margin:0;text-align:center;font-size:clamp(34px,5vw,56px);line-height:1.05;
+  color:var(--gold);text-shadow:0 0 18px rgba(255,200,61,.55),0 3px 0 #b8860b}
+.sub{text-align:center;color:var(--muted);margin:4px 0 12px}
+.steps{display:flex;justify-content:center;gap:8px;flex-wrap:wrap;margin-bottom:14px}
+.step{padding:6px 14px;border-radius:999px;border:2px solid #34408f;color:var(--muted);font-weight:600;font-size:14px}
+.step.on{border-color:var(--gold);color:#1a1300;background:var(--gold);box-shadow:0 0 16px rgba(255,200,61,.6)}
+.step.done{color:#6f7bc4;text-decoration:line-through}
+/* screen */
+.screen{position:relative;border-radius:22px;padding:4px;background:linear-gradient(135deg,#ffe28a,#c98a00 40%,#ffe28a 60%,#a86f00);box-shadow:0 0 40px rgba(255,200,61,.35)}
+.inner{border-radius:18px;background:radial-gradient(ellipse at 50% 0%,#24339e,#0b1250 70%);padding:clamp(16px,3vw,30px);min-height:300px;display:flex;flex-direction:column;gap:12px}
+.tag{align-self:center;font-family:Anton,Impact,sans-serif;letter-spacing:1px;font-size:20px;color:#1a1300;background:var(--gold);padding:4px 16px;border-radius:8px}
+.q{font-size:clamp(22px,3vw,32px);font-weight:800;text-align:center;line-height:1.25;text-wrap:balance;margin:6px 0}
+.clues{display:flex;flex-direction:column;gap:6px;align-items:center}
+.clue{font-size:clamp(17px,2.2vw,22px);background:rgba(255,255,255,.08);border:1px solid rgba(255,255,255,.18);padding:6px 14px;border-radius:10px;text-align:center}
+.ans{align-self:center;font-size:clamp(20px,2.6vw,28px);font-weight:800;color:#0d2a12;background:var(--ok);padding:8px 18px;border-radius:12px;display:none}
+.ans.show{display:block;animation:pop .35s ease}
+@keyframes pop{from{transform:scale(.7);opacity:0}to{transform:scale(1);opacity:1}}
+.status{text-align:center;font-size:18px;min-height:27px;color:var(--gold);font-weight:600}
+.timer{align-self:center;font-family:Anton,Impact,sans-serif;font-size:44px;line-height:1;color:var(--gold)}
+.timer.low{color:var(--bad)}
+.controls{display:flex;gap:10px;justify-content:center;flex-wrap:wrap;margin-top:auto}
+button{font:600 16px Inter,sans-serif;min-height:44px;padding:8px 18px;border-radius:12px;border:2px solid #fff;background:transparent;color:#fff;cursor:pointer}
+button:hover{background:rgba(255,255,255,.12)}
+button:focus-visible{outline:3px solid var(--gold);outline-offset:2px}
+button.gold{background:var(--gold);color:#1a1300;border-color:var(--gold)}
+button.ok{background:var(--ok);border-color:var(--ok);color:#06210f}
+button.bad{background:var(--bad);border-color:var(--bad)}
+.hide{display:none!important}
+/* podiums */
+.podiums{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:14px;margin-top:22px}
+.pod{position:relative;border-radius:16px 16px 6px 6px;padding:12px 10px 10px;text-align:center;cursor:pointer;
+  background:linear-gradient(180deg,#1c2a8c,#0a1046);border:3px solid var(--c);box-shadow:0 8px 0 #050824;transition:transform .15s}
+.pod::before{content:"";position:absolute;left:10%;right:10%;top:-3px;height:6px;border-radius:6px;background:var(--c);box-shadow:0 0 14px var(--c)}
+.pod .nm{font-weight:800;font-size:18px}
+.pod .sc{font-family:Anton,Impact,sans-serif;font-size:54px;line-height:1.05;color:var(--c);text-shadow:0 0 14px var(--c)}
+.pod .key{font-size:12px;color:var(--muted)}
+.pod .badge{font-size:12px;font-weight:800;letter-spacing:.5px;margin-top:2px;min-height:18px}
+.pod.lit{transform:translateY(-8px);background:var(--c);box-shadow:0 0 34px var(--c),0 8px 0 #050824}
+.pod.lit .sc,.pod.lit .nm,.pod.lit .key{color:#0a0f3a;text-shadow:none}
+.pod.locked{opacity:.45}
+.pod.out{opacity:.25;filter:grayscale(1);cursor:default}
+.pod.qual .badge{color:var(--gold)}
+/* setup & end */
+.card{max-width:760px;margin:0 auto;background:rgba(7,11,42,.75);border:2px solid #34408f;border-radius:18px;padding:22px}
+.card h2{font-family:Anton,Impact,sans-serif;font-weight:400;letter-spacing:1px;color:var(--gold);margin:0 0 10px;font-size:28px}
+.row{display:flex;gap:10px;align-items:center;margin:8px 0}
+.row input{flex:1;font:16px Inter,sans-serif;padding:10px 12px;border-radius:10px;border:2px solid #34408f;background:#0b1250;color:#fff}
+.sw{width:22px;height:22px;border-radius:50%;flex:none}
+.rules{margin:10px 0 0;padding-left:20px;color:#dfe4ff}
+.rules li{margin:5px 0}
+.small{font-size:14px;color:var(--muted)}
+.themes{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:10px}
+.themes button{min-height:70px}
+@media(max-width:600px){.pod .sc{font-size:40px}}
+@media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+.online{margin:14px 0;padding:14px;border:2px dashed var(--gold);border-radius:14px;display:grid;grid-template-columns:auto 1fr;gap:16px;align-items:center}
+.online .qr{background:#fff;padding:8px;border-radius:10px;width:176px;height:176px}
+.code{font-family:Anton,Impact,sans-serif;font-size:44px;letter-spacing:6px;color:var(--gold);line-height:1}
+.url{font-size:13px;color:var(--muted);word-break:break-all}
+.joined{margin-top:6px;font-size:14px}
+.conn{font-size:12px;color:var(--muted)}
+/* player phone */
+#player{max-width:480px;margin:0 auto;text-align:center}
+#player .card{padding:18px}
+.big{width:min(78vw,320px);aspect-ratio:1;border-radius:50%;margin:18px auto 10px;display:flex;align-items:center;justify-content:center;
+  font:400 40px Anton,Impact,sans-serif;letter-spacing:1px;border:8px solid rgba(255,255,255,.25);color:#fff;background:#38407a;
+  box-shadow:0 12px 0 #050824,0 0 0 rgba(0,0,0,0);user-select:none;-webkit-user-select:none;touch-action:manipulation;cursor:pointer}
+.big.open{background:radial-gradient(circle at 35% 30%,#ff8a95,#e11d36 60%,#8e0c1f);box-shadow:0 12px 0 #5c0614,0 0 40px rgba(255,77,94,.7)}
+.big.open:active{transform:translateY(8px);box-shadow:0 4px 0 #5c0614}
+.big.you{background:radial-gradient(circle at 35% 30%,#ffe28a,#ffc83d 60%,#b8860b);color:#1a1300}
+.big.locked,.big.out{background:#2a2f55;color:#7c84b8}
+.pinfo{display:flex;justify-content:space-between;align-items:center;font-weight:800;font-size:20px}
+.pinfo .sc{font:400 40px Anton,Impact,sans-serif}
+.pmsg{font-size:18px;min-height:52px;color:#dfe4ff}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>DENTAL CHAMPIONS</h1>
+  <div class="sub">The history of dentistry quiz show</div>
+  <div class="steps" id="steps">
+    <span class="step" data-r="1">Round 1 · 9 to win</span>
+    <span class="step" data-r="2">Round 2 · 4 in a row</span>
+    <span class="step" data-r="3">Final · Face to face</span>
+  </div>
+
+  <!-- SETUP -->
+  <div id="setup" class="card">
+    <h2>Players</h2>
+    <p class="small">2 to 4 players or teams. One member of the presenting group is the <b>host</b>: they read the questions aloud and click Correct / Wrong.</p>
+    <div class="online" id="onlineBox">
+      <div class="qr" id="qr"></div>
+      <div>
+        <div class="small">Players join on their phone: scan the QR code, or open this page and type the code.</div>
+        <div class="code" id="code">····</div>
+        <div class="url" id="joinUrl"></div>
+        <div class="conn" id="netStatus">Starting…</div>
+      </div>
+    </div>
+    <div class="controls" style="justify-content:flex-start;margin:-4px 0 10px"><button id="presBtn">📱 Presenter remote (answers)</button><span class="conn" id="presStatus" style="align-self:center">Not connected: answers will show on this screen.</span></div>
+    <div id="names"></div>
+    <ol class="rules">
+      <li><b>Round 1 · 9 to win.</b> Questions worth 1, 2 or 3 points. Buzz first (your key or your podium), answer aloud. Wrong answer: you can't buzz again on that question. The first players to reach 9 points go through; the last one is out.</li>
+      <li><b>Round 2 · 4 in a row.</b> Each qualified player picks a theme and has 40 seconds to give 4 correct answers in a row. A wrong answer resets the count to 0. The weakest player is out.</li>
+      <li><b>Final · Face to face.</b> Two players. Guess the person, invention or event from clues: after clue 1 it's worth 3 points, after clue 2, 2 points, after clue 3, 1 point. First to 7 points is the Dental Champion!</li>
+    </ol>
+    <p class="small">With 3 players, Round 2 is skipped. With 2 players, the game goes straight to the final.</p>
+    <div class="controls"><button class="gold" id="start">Start the show</button><span id="msg" class="small" style="align-self:center"></span></div>
+  </div>
+
+  <!-- STAGE -->
+  <div id="stage" class="hide">
+    <div class="screen"><div class="inner" id="inner">
+      <span class="tag" id="tag"></span>
+      <div class="timer hide" id="timer"></div>
+      <div class="q" id="q"></div>
+      <div class="clues" id="clues"></div>
+      <div class="ans" id="ans"></div>
+      <div class="status" id="status"></div>
+      <div class="themes hide" id="themes"></div>
+      <div class="controls" id="ctl"></div>
+    </div></div>
+    <div class="podiums" id="pods"></div>
+  </div>
+
+  <!-- PRESENTER QR (do not project) -->
+  <div id="presModal" class="hide" style="position:fixed;inset:0;background:rgba(3,5,20,.96);z-index:50;display:flex;align-items:center;justify-content:center;padding:20px">
+    <div class="card" style="text-align:center;max-width:460px">
+      <h2>Presenter remote</h2>
+      <p style="color:var(--bad);font-weight:800">Don't show this on the projector!</p>
+      <div style="display:flex;justify-content:center"><div class="qr" id="presQr" style="background:#fff;padding:8px;border-radius:10px;width:176px;height:176px"></div></div>
+      <p class="small">Scan with YOUR phone only. It shows the answers and the Correct / Wrong buttons. Players never see the answers.</p>
+      <div class="controls"><button class="gold" id="presClose">Close</button></div>
+    </div>
+  </div>
+
+  <!-- PRESENTER (phone) -->
+  <div id="presenter" class="hide" style="max-width:520px;margin:0 auto">
+    <div class="card">
+      <div class="small" id="rTag"></div>
+      <div id="rQ" style="font-weight:800;font-size:19px;margin:8px 0"></div>
+      <div id="rClues" class="small"></div>
+      <div style="margin:12px 0;padding:10px;border-radius:12px;background:#0d3a1c;border:2px solid var(--ok)"><div class="small">ANSWER (only you see this)</div><div id="rAns" style="font-size:22px;font-weight:800;color:#b8f5cd"></div></div>
+      <div id="rStatus" style="color:var(--gold);font-weight:600;min-height:24px"></div>
+      <div class="controls" id="rBtns" style="flex-direction:column;align-items:stretch"></div>
+      <div class="conn" id="rConn" style="margin-top:10px"></div>
+    </div>
+  </div>
+
+  <!-- PLAYER (phone) -->
+  <div id="player" class="hide">
+    <div class="card" id="pJoin">
+      <h2>Join the show</h2>
+      <div class="row"><input id="pCode" placeholder="Room code" maxlength="5" autocapitalize="characters" style="text-transform:uppercase;letter-spacing:4px"></div>
+      <div class="row"><input id="pName" placeholder="Your name or team" maxlength="16"></div>
+      <div class="controls"><button class="gold" id="pGo">Join</button></div>
+      <p class="small" id="pErr"></p>
+    </div>
+    <div id="pPlay" class="hide">
+      <div class="card">
+        <div class="pinfo"><span id="pName2"></span><span class="sc" id="pScore">0</span></div>
+        <div class="small" id="pRound"></div>
+        <div class="big" id="pBtn">WAIT</div>
+        <div class="pmsg" id="pMsg">Waiting for the host to start…</div>
+        <div class="conn" id="pConn"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- END -->
+  <div id="end" class="card hide" style="text-align:center">
+    <h2 style="font-size:40px">🏆 <span id="champ"></span></h2>
+    <p id="endTxt"></p>
+    <div class="controls"><button class="gold" onclick="location.reload()">New show</button></div>
+  </div>
+</div>
+
+<script>
+{
+/* ---------- QUESTIONS (Topics 1-9 of the course) ---------- */
+const R1=[
+ [1,"Who is known as the “father of modern dentistry”?","Pierre Fauchard"],
+ [1,"Which Egyptian is the first dentist whose name we know?","Hesy-Ra"],
+ [1,"Which gas did Horace Wells use in 1844 to extract a tooth without pain?","Nitrous oxide (laughing gas)"],
+ [1,"What material did the Maya use to replace lost teeth?","Marine shell"],
+ [1,"In which year did Fauchard publish Le chirurgien dentiste?","1728"],
+ [1,"Which Greek physician is considered the father of medicine?","Hippocrates"],
+ [2,"Which Babylonian king wrote: “If a man knocks out the teeth of his equal, his teeth shall be knocked out”?","Hammurabi (1750 BC)"],
+ [2,"What did Arcolani use to fill decayed molars in 1483?","Gold leaf"],
+ [2,"In Mesopotamia, what was believed to cause toothache?","A tooth-worm"],
+ [2,"Which anatomist published Libellus de dentibus in 1563?","Bartolomeo Eustachi"],
+ [2,"Which substance did Morton use in Boston in 1846?","Ether"],
+ [2,"Which material replaced stained, smelly ivory in the dentures presented in 1789?","Porcelain"],
+ [3,"On which tooth is Carabelli's tubercle found?","Upper first molar"],
+ [3,"How was Morrison's dental engine of 1871 powered?","With a foot pedal (foot treadle)"],
+ [3,"What did G. V. Black standardise in 1896?","Cavity preparation for silver amalgam"],
+ [3,"About how many surgical instruments did Al-Zahrawi describe?","About 200"],
+ [3,"Which code of 1947 set out voluntary consent for research on humans?","The Nuremberg Code"],
+ [3,"Who compiled the first analytical code of medical ethics in 1803?","Thomas Percival"],
+];
+const THEMES={
+ "Antiquity":[
+  ["In which country did Hesy-Ra live?","Egypt"],["In which year were two molars joined with gold wire in Egypt?","2500 BC"],
+  ["Which law of Hammurabi's Code deals with teeth?","Law 200"],["On which Greek island was Hippocrates born?","Cos"],
+  ["Where was the first medical school founded, in 700 BC?","Cnidus"],["How many plants did Dioscorides classify?","600"],
+  ["How many volumes of medical literature did Galen write?","More than 400"],["In which year did the Maya make shell implants?","400 AD"]],
+ "Middle Ages & Renaissance":[
+  ["Who used the word “dentatores” for the first time?","Guy de Chauliac"],["When did the Black Death epidemic happen?","1348–1350"],
+  ["In which year was the Artzney Buchlein published?","1530"],["What is the title of Vesalius's 1543 book?","De humani corporis fabrica"],
+  ["What did Ambroise Paré invent to close a hole in the palate?","The palatal obturator"],["Who published a dental monograph for the public in 1545?","Walter Ryff"],
+  ["Who is called the first dental anatomist?","Bartolomeo Eustachi"],["In which year did Arcolani write Practical Surgery?","1483"]],
+ "Enlightenment":[
+  ["In which year was Pierre Fauchard born?","1678"],["In which year did a French law regulate “experts pour les dents”?","1699"],
+  ["Which French dentist described gingivectomy for periodontal disease?","Étienne Bourdet"],["What was Alexis Duchateau's profession?","Pharmacist"],
+  ["In which year were porcelain dentures presented to the Academy of Sciences?","1789"],["Which Scottish surgeon is known for tooth transplants?","John Hunter"],
+  ["In 1628, what did William Harvey explain?","The circulation of the blood"],["What is the title of Fauchard's 1728 book?","Le chirurgien dentiste"]],
+ "19th century & ethics":[
+  ["In which year did Horace Wells use nitrous oxide?","1844"],["On what date did Morton's ether demonstration take place?","16 October 1846"],
+  ["In 1851, who turned rubber into a harder material (vulcanite)?","Nelson Goodyear"],["Who built the first hydraulic dental chair in 1832?","James Snell"],
+  ["Who invented the first electric dental engine in 1872?","George F. Green"],["In which year did G. V. Black publish his Manual of Operative Dentistry?","1896"],
+  ["In which year was the Declaration of Helsinki adopted?","1964"],["In which year was the AMA code of ethics passed?","1847"]],
+};
+const FINAL=[
+ [["I was born in France in 1678.","I published a complete treatise on dentistry in 1728.","I am the “father of modern dentistry”."],"Pierre Fauchard"],
+ [["I was an Egyptian scribe and physician.","I was called “the greatest of the doctors who treat teeth”.","I am the first dentist whose name we know."],"Hesy-Ra"],
+ [["I watched a show by Professor Colton.","My public demonstration failed in 1845.","In 1844 I extracted a tooth with laughing gas."],"Horace Wells"],
+ [["I was a surgeon in Al-Andalus.","I am the greatest figure of Islamic surgery.","I drew around 200 surgical instruments."],"Al-Zahrawi (Abulcasis)"],
+ [["I was a Renaissance anatomist.","I corrected Galen's mistakes through dissection.","I published De humani corporis fabrica in 1543."],"Andreas Vesalius"],
+ [["I replaced a material that stained and smelled.","A pharmacist and a dentist created me together.","I was presented in Paris in 1789."],"Porcelain dentures"],
+ [["I come from Babylon, in 1750 BC.","I am one of the oldest legal codes.","My law 200 says: a tooth for a tooth."],"The Code of Hammurabi"],
+ [["I wrote a Systematic Handbook of Dentistry in 1842.","My work is studied in dental anthropology.","A cusp of the upper first molar has my name."],"Georg Carabelli"],
+ [["My chemistry teacher was Charles Jackson.","I used sulphuric ether.","I made the Boston demonstration of 16 October 1846."],"William Morton"],
+ [["I am an American dentist.","I published Manual of Operative Dentistry in 1896.","I set the rules for cavity preparation for amalgam."],"G. V. Black"],
+];
+
+/* ---------- STATE ---------- */
+const COLORS=["#ff4d5e","#3db7ff","#2ee88a","#ffb020"], KEYS=["A","F","J","L"];
+let P=[], round=0, q=null, buzzed=-1, locked=new Set(), phase="", deck1=[], deckF=[], clueN=0;
+let r2queue=[], r2player=-1, r2theme=null, r2qs=[], r2streak=0, r2time=40, r2tick=null, usedThemes=new Set();
+const $=id=>document.getElementById(id);
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const shuffle=a=>{for(let i=a.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[a[i],a[j]]=[a[j],a[i]]}return a};
+let actx=null;
+function beep(f=880,d=.18){try{actx=actx||new (window.AudioContext||window.webkitAudioContext)();const o=actx.createOscillator(),g=actx.createGain();o.frequency.value=f;o.connect(g);g.connect(actx.destination);g.gain.setValueAtTime(.18,actx.currentTime);g.gain.exponentialRampToValueAtTime(.001,actx.currentTime+d);o.start();o.stop(actx.currentTime+d)}catch(e){}}
+
+$("names").innerHTML=[0,1,2,3].map(i=>`<div class="row"><span class="sw" style="background:${COLORS[i]}"></span><input id="n${i}" value="${["Molar","Incisor","Canine",""][i]}" placeholder="Player ${i+1} (optional)"><span class="small">key ${KEYS[i]}</span></div>`).join("");
+
+$("start").onclick=()=>{
+  P=[];[0,1,2,3].forEach(i=>{const v=$("n"+i).value.trim();if(v)P.push({name:v,c:COLORS[i],key:KEYS[i],slot:i,s:0,in:true,qual:false,best:0,left:0})});
+  if(P.length<2){$("msg").textContent="You need at least 2 players.";return;}
+  $("setup").classList.add("hide");$("stage").classList.remove("hide");
+  deck1=shuffle([...R1]).sort((a,b)=>0); // keep 1-2-3 rotation below
+  const by=[1,2,3].map(v=>shuffle(R1.filter(x=>x[0]===v)));deck1=[];for(let i=0;i<6;i++)by.forEach(l=>l[i]&&deck1.push(l[i]));
+  deckF=shuffle([...FINAL]);
+  if(P.length===2) startFinal(); else startR1();
+};
+
+/* ---------- RENDER ---------- */
+function steps(){document.querySelectorAll(".step").forEach(s=>{const r=+s.dataset.r;s.className="step"+(r===round?" on":r<round?" done":"")})}
+function pods(){
+  $("pods").innerHTML=P.map((p,i)=>{const cls=["pod",buzzed===i?"lit":"",locked.has(i)?"locked":"",!p.in?"out":"",p.qual&&round===1?"qual":""].join(" ");
+    const badge=!p.in?"OUT":(round===1&&p.qual?"QUALIFIED":(round===2&&p.done?`best streak ${p.best}`:""));
+    return `<div class="${cls}" style="--c:${p.c}" data-i="${i}"><div class="nm">${esc(p.name)}</div><div class="sc">${round===2?p.best:p.s}</div><div class="key">buzzer: ${p.key}</div><div class="badge">${badge}</div></div>`}).join("");
+  document.querySelectorAll(".pod").forEach(el=>el.onclick=()=>buzz(+el.dataset.i));
+  broadcast();
+}
+function ctl(html){$("ctl").innerHTML=html}
+function screen({tag,qtext="",clues=[],status="",ans=""}){
+  $("tag").textContent=tag;$("q").textContent=qtext;
+  $("clues").innerHTML=clues.map(c=>`<div class="clue">${esc(c)}</div>`).join("");
+  $("status").textContent=status;$("ans").textContent=ans;$("ans").classList.remove("show");
+  $("themes").classList.add("hide");$("timer").classList.add("hide");
+}
+
+/* ---------- BUZZER ---------- */
+document.addEventListener("keydown",e=>{const i=P.findIndex(p=>p.key===e.key.toUpperCase());if(i>=0)buzz(i)});
+function canBuzz(i){const p=P[i];if(!p||!p.in||locked.has(i)||buzzed>=0||phase!=="open")return false;if(round===1&&p.qual)return false;if(round===2)return false;return true}
+function buzz(i){if(!canBuzz(i))return;buzzed=i;phase="answering";beep(660);
+  $("status").textContent=`${P[i].name}, your answer?`;pods();
+  if(presenterOn){reveal(true);return}
+  ctl(`<button class="gold" id="rev">Reveal answer</button>`);$("rev").onclick=()=>reveal();}
+function reveal(hidden){if(!hidden)$("ans").classList.add("show");ctl(`<button class="ok" id="ok">Correct</button><button class="bad" id="ko">Wrong</button>`);$("ok").onclick=()=>judge(true);$("ko").onclick=()=>judge(false);}
+function nobody(){phase="done";setTimeout(broadcast,0);$("ans").classList.add("show");$("status").textContent="Nobody found it.";ctl(`<button class="gold" id="nx">Next question</button>`);$("nx").onclick=next;}
+
+/* ---------- ROUND 1 ---------- */
+function startR1(){round=1;steps();q=null;next();}
+function need1(){return P.length-1}
+function next(){buzzed=-1;locked=new Set();
+  if(round===1){
+    if(P.filter(p=>p.qual).length>=need1()||!deck1.length){endR1();return;}
+    q=deck1.shift();phase="open";
+    screen({tag:`Round 1 · ${q[0]} point${q[0]>1?"s":""}`,qtext:q[1],status:"Buzz!",ans:q[2]});
+    ctl(`<button id="nb">Nobody knows</button>`);$("nb").onclick=nobody;pods();
+  } else if(round===3) nextFinal();
+}
+function judge(ok){
+  const i=buzzed;
+  if(round===1){
+    if(ok){beep(990,.3);$("ans").classList.add("show");P[i].s+=q[0];if(P[i].s>=9){P[i].s=9;P[i].qual=true;}phase="done";
+      $("status").textContent=`+${q[0]} for ${P[i].name}!`+(P[i].qual?` ${P[i].name} is qualified!`:"");
+      buzzed=-1;pods();ctl(`<button class="gold" id="nx">Next question</button>`);$("nx").onclick=next;}
+    else{beep(200,.35);locked.add(i);buzzed=-1;$("ans").classList.remove("show");
+      const left=P.some((p,j)=>p.in&&!p.qual&&!locked.has(j));
+      if(!left){nobody();pods();return;}
+      phase="open";$("status").textContent=`Wrong! The others can buzz.`;ctl(`<button id="nb">Nobody knows</button>`);$("nb").onclick=nobody;pods();}
+  } else if(round===3) judgeFinal(ok);
+}
+function endR1(){
+  const ranked=P.map((p,i)=>[p,i]).filter(x=>x[0].in).sort((a,b)=>b[0].s-a[0].s);
+  ranked.forEach((x,k)=>{if(k>=need1())x[0].in=false;else x[0].qual=true});
+  const out=ranked.slice(need1()).map(x=>x[0].name).join(", ");
+  phase="done";screen({tag:"End of Round 1",qtext:`${out} ${out.includes(",")?"are":"is"} out.`,status:"Well played!"});pods();
+  const goR2=P.filter(p=>p.in).length>2;
+  ctl(`<button class="gold" id="go">${goR2?"Go to Round 2":"Go to the Final"}</button>`);$("go").onclick=goR2?startR2:startFinal;
+}
+
+/* ---------- ROUND 2 ---------- */
+function startR2(){round=2;steps();P.forEach(p=>{p.best=0;p.done=false});r2queue=P.map((p,i)=>i).filter(i=>P[i].in).sort((a,b)=>P[a].s-P[b].s);pods();nextR2Player();}
+function nextR2Player(){
+  clearInterval(r2tick);buzzed=-1;
+  if(!r2queue.length){endR2();return;}
+  r2player=r2queue.shift();buzzed=r2player;pods();
+  screen({tag:"Round 2 · 4 in a row",qtext:`${P[r2player].name}, choose your theme`,status:"40 seconds to give 4 correct answers in a row."});
+  $("themes").classList.remove("hide");
+  $("themes").innerHTML=Object.keys(THEMES).map(t=>`<button ${usedThemes.has(t)?"disabled style='opacity:.35'":""} data-t="${esc(t)}">${esc(t)}</button>`).join("");
+  $("themes").querySelectorAll("button:not([disabled])").forEach(b=>b.onclick=()=>playTheme(b.dataset.t));ctl("");
+}
+function playTheme(t){r2last="";usedThemes.add(t);r2theme=t;r2qs=shuffle([...THEMES[t]]);r2streak=0;r2time=40;$("themes").classList.add("hide");
+  $("timer").classList.remove("hide","low");$("timer").textContent=r2time;
+  r2tick=setInterval(()=>{r2time--;$("timer").textContent=r2time;if(r2time<=10)$("timer").classList.add("low");if(r2time<=0)finishR2Turn("Time's up!")},1000);
+  r2ask();}
+function r2ask(){
+  if(!r2qs.length)r2qs=shuffle([...THEMES[r2theme]]);
+  const [qq,aa]=r2qs.shift();$("tag").textContent=`${r2theme} · streak ${r2streak}/4`;$("q").textContent=qq;$("ans").textContent=aa;$("ans").classList.remove("show");
+  $("status").textContent=`${P[r2player].name}, answer aloud.`+(r2last?` (Previous answer: ${r2last})`:"");
+  const judgeBtns=()=>{ctl(`<button class="ok" id="ok2">Correct</button><button class="bad" id="ko2">Wrong</button>`);$("ok2").onclick=()=>r2judge(true);$("ko2").onclick=()=>r2judge(false);};
+  if(presenterOn){judgeBtns();return}
+  ctl(`<button class="gold" id="rev2">Reveal answer</button>`);$("rev2").onclick=()=>{$("ans").classList.add("show");judgeBtns();};
+}
+function r2judge(ok){
+  const p=P[r2player];r2last=$("ans").textContent;
+  if(ok){beep(990,.2);r2streak++;p.best=Math.max(p.best,r2streak);if(r2streak>=4){p.left=r2time;finishR2Turn(`4 in a row with ${r2time} seconds left!`);return;}}
+  else{beep(200,.3);r2streak=0;}
+  pods();r2ask();
+}
+function finishR2Turn(msg){clearInterval(r2tick);const p=P[r2player];p.done=true;$("ans").classList.add("show");
+  $("status").textContent=`${msg} Best streak: ${p.best}.`;buzzed=-1;pods();
+  ctl(`<button class="gold" id="nx2">${r2queue.length?"Next player":"See the results"}</button>`);$("nx2").onclick=nextR2Player;}
+function endR2(){
+  const ranked=P.map((p,i)=>[p,i]).filter(x=>x[0].in).sort((a,b)=>b[0].best-a[0].best||b[0].left-a[0].left||b[0].s-a[0].s);
+  ranked.slice(2).forEach(x=>x[0].in=false);
+  screen({tag:"End of Round 2",qtext:`${ranked.slice(2).map(x=>x[0].name).join(", ")} ${ranked.length>3?"are":"is"} out.`,status:`The finalists: ${ranked[0][0].name} and ${ranked[1][0].name}.`});
+  pods();ctl(`<button class="gold" id="go">Go to the Final</button>`);$("go").onclick=startFinal;
+}
+
+/* ---------- FINAL ---------- */
+const GOALF=7;
+function startFinal(){round=3;steps();P.forEach(p=>{p.s=0});pods();nextFinal();}
+function nextFinal(){buzzed=-1;locked=new Set();
+  const fin=P.filter(p=>p.in);
+  if(!deckF.length){const w=fin.sort((a,b)=>b.s-a.s)[0];champion(w,"No more clues: the player with the most points wins.");return;}
+  q=deckF.shift();clueN=1;phase="open";showClues();pods();
+}
+function showClues(){
+  screen({tag:`Final · Who or what am I? · worth ${4-clueN} point${clueN<3?"s":""}`,clues:q[0].slice(0,clueN),status:"Buzz!",ans:q[1]});
+  ctl(clueN<3?`<button id="more">Next clue</button>`:`<button id="nb">Nobody knows</button>`);
+  if(clueN<3)$("more").onclick=()=>{clueN++;showClues()};else $("nb").onclick=nobody;
+}
+function judgeFinal(ok){
+  const i=buzzed,p=P[i];
+  if(ok){beep(990,.3);$("ans").classList.add("show");p.s+=4-clueN;phase="done";buzzed=-1;pods();
+    if(p.s>=GOALF){setTimeout(()=>champion(p,`${p.name} reached ${GOALF} points.`),700);$("status").textContent=`+${3-clueN+1} for ${p.name}!`;ctl("");return;}
+    $("status").textContent=`+${4-clueN} for ${p.name}!`;ctl(`<button class="gold" id="nx">Next question</button>`);$("nx").onclick=next;}
+  else{beep(200,.35);locked.add(i);buzzed=-1;$("ans").classList.remove("show");
+    const other=P.findIndex((x,j)=>x.in&&!locked.has(j));
+    if(other<0){nobody();pods();return;}
+    phase="open";$("status").textContent=`Wrong! ${P[other].name} can buzz.`;
+    ctl(clueN<3?`<button id="more">Next clue</button>`:`<button id="nb">Nobody knows</button>`);
+    if(clueN<3)$("more").onclick=()=>{clueN++;const keep=new Set(locked);showClues();locked=keep;pods()};else $("nb").onclick=nobody;
+    pods();}
+}
+function champion(p,txt){CHAMP=p.name;setTimeout(broadcast,0);$("stage").classList.add("hide");$("end").classList.remove("hide");round=4;steps();
+  $("champ").textContent=`${p.name} is the Dental Champion!`;$("endTxt").textContent=txt;beep(1200,.5);}
+
+/* ---------- ONLINE (relay through a public MQTT broker: works on any network) ---------- */
+let CHAMP=null, presenterOn=false, r2last="";
+const params=new URLSearchParams(location.search);
+const TEST=params.get("broker"); // only for local tests
+const BROKERS=TEST?[TEST]:["wss://broker.hivemq.com:8884/mqtt","wss://broker.emqx.io:8084/mqtt","wss://test.mosquitto.org:8081/mqtt"];
+const BASE="dentalchamp/v2/";
+const conns=[null,null,null,null]; // pid of the phone on each podium slot
+const online={};
+let client=null, ROOM="", TOKEN="", BI=0, pKey=null, pTopic="";
+const rnd=(n,A)=>{const a=new Uint32Array(n);crypto.getRandomValues(a);return [...a].map(x=>A[x%A.length]).join("")};
+const baseUrl=()=>location.origin+location.pathname;
+const extra=()=>(BI?"&b="+BI:"")+(TEST?"&broker="+encodeURIComponent(TEST):"");
+const enc=new TextEncoder(),dec=new TextDecoder();
+const b64=u=>btoa(String.fromCharCode(...u)), unb64=s=>Uint8Array.from(atob(s),c=>c.charCodeAt(0));
+async function presCrypto(token){ // secret key + hidden topic for the presenter channel (players never get the token)
+  const h=new Uint8Array(await crypto.subtle.digest("SHA-256",enc.encode("dc-topic:"+token)));
+  const k=await crypto.subtle.importKey("raw",await crypto.subtle.digest("SHA-256",enc.encode("dc-key:"+token)),"AES-GCM",false,["encrypt","decrypt"]);
+  return {key:k,topic:[...h.slice(0,12)].map(x=>x.toString(16).padStart(2,"0")).join("")};
+}
+async function seal(key,obj){const iv=crypto.getRandomValues(new Uint8Array(12));const ct=new Uint8Array(await crypto.subtle.encrypt({name:"AES-GCM",iv},key,enc.encode(JSON.stringify(obj))));return JSON.stringify({iv:b64(iv),ct:b64(ct)})}
+async function open_(key,txt){try{const o=JSON.parse(txt);const pt=await crypto.subtle.decrypt({name:"AES-GCM",iv:unb64(o.iv)},key,unb64(o.ct));return JSON.parse(dec.decode(pt))}catch(e){return null}}
+const J=t=>{try{return JSON.parse(t)}catch(e){return null}};
+function connectBroker(list,startIdx,opts,onReady,onFail){
+  let i=startIdx;
+  const tryOne=()=>{ if(i>=list.length){onFail();return}
+    const c=mqtt.connect(list[i],Object.assign({connectTimeout:6000,reconnectPeriod:2000,clean:true,clientId:"dc_"+rnd(12,"abcdefghijklmnopqrstuvwxyz0123456789")},opts));
+    let ok=false;const idx=i;
+    const t=setTimeout(()=>{if(!ok){c.end(true);i++;tryOne()}},7000);
+    c.once("connect",()=>{ok=true;clearTimeout(t);onReady(c,idx)});
+  };tryOne();
+}
+function slotOfName(n){for(let i=0;i<4;i++){if($("n"+i).value.trim().toLowerCase()===n.toLowerCase())return i}return -1}
+function freeSlot(){for(let i=0;i<4;i++){if(!$("n"+i).value.trim()&&!conns[i])return i}return -1}
+async function startHost(){
+  if(typeof mqtt==="undefined"||!window.crypto||!crypto.subtle){$("netStatus").textContent="Online service unavailable: keyboard buzzers only (A, F, J, L).";$("presBtn").disabled=true;return}
+  ROOM=rnd(5,"ABCDEFGHJKMNPQRSTUVWXYZ23456789"); TOKEN=rnd(24,"abcdefghijklmnopqrstuvwxyz0123456789");
+  const pc=await presCrypto(TOKEN);pKey=pc.key;pTopic=BASE+ROOM+"/p/"+pc.topic;
+  $("netStatus").textContent="Connecting to the online service…";
+  connectBroker(BROKERS,0,{},(c,idx)=>{
+    client=c;BI=idx;
+    c.subscribe([BASE+ROOM+"/up/+",pTopic+"/up"]);
+    const url=baseUrl()+"?join="+ROOM+extra();
+    $("code").textContent=ROOM;$("joinUrl").textContent=url;
+    $("qr").innerHTML="";try{new QRCode($("qr"),{text:url,width:160,height:160})}catch(e){}
+    $("netStatus").textContent="Online: waiting for players.";
+    c.on("reconnect",()=>{$("netStatus").textContent="Reconnecting…"});
+    c.on("connect",()=>{c.subscribe([BASE+ROOM+"/up/+",pTopic+"/up"]);refreshJoined();broadcast();sendPresenter()});
+    c.on("message",async(topic,buf)=>{
+      const txt=buf.toString();
+      if(topic===pTopic+"/up"){const d=await open_(pKey,txt);if(!d)return;
+        if(d.t==="phello"){onPlayerData({t:"presenter",pid:"presenter",online:true})}
+        else if(d.t==="pbye"){onPlayerData({t:"presenter",pid:"presenter",online:false})}
+        else if(d.t==="cmd"){onPlayerData({t:"cmd",pid:"presenter",id:String(d.id||"").slice(0,60)})}
+        return}
+      const pid=topic.split("/").pop(); if(!/^[a-z0-9]{12}$/.test(pid))return;
+      const d=J(txt);if(!d||typeof d!=="object")return;
+      if(d.t==="hello")onPlayerData({t:"hello",pid,name:String(d.name||"").replace(/[\u0000-\u001f<>]/g,"").trim().slice(0,16)||"Player",online:true});
+      if(d.t==="bye"){onPlayerData({t:"online",pid,online:false});if(!P.length){const s=conns.indexOf(pid);if(s>=0){conns[s]=null;$("n"+s).value="";refreshJoined()}}}
+      if(d.t==="buzz")onPlayerData({t:"buzz",pid});
+    });
+  },()=>{$("netStatus").textContent="Online service unreachable on this network: try 4G. Keyboard buzzers still work.";$("presBtn").disabled=true});
+}
+function onPlayerData(d){
+  if(!d||typeof d!=="object"||typeof d.pid!=="string")return;
+  if(d.t==="presenter"){presenterOn=!!d.online;$("presStatus").textContent=presenterOn?"Connected: answers only on your phone.":"Not connected: answers will show on this screen.";document.body.classList.toggle("pmode",presenterOn);sendPresenter();return}
+  if(d.t==="cmd"){runCmd(String(d.id||""));return}
+  const pid=d.pid;
+  if(d.t==="hello"){
+    online[pid]=d.online!==false;
+    const name=String(d.name||"Player").slice(0,16);
+    let slot=conns.indexOf(pid);
+    if(slot<0)slot=slotOfName(name);
+    if(slot<0){
+      if(P.length){sendTo(pid,{t:"full",msg:"The show has already started."});return}
+      slot=freeSlot(); if(slot<0){sendTo(pid,{t:"full",msg:"The show is full (4 players)."});return}
+    }
+    if(!P.length)$("n"+slot).value=name;
+    for(let i=0;i<4;i++)if(conns[i]===pid&&i!==slot)conns[i]=null;
+    const old=conns[slot]; if(old&&old!==pid){delete online[old]}
+    conns[slot]=pid; refreshJoined(); sendState(slot);
+  }
+  if(d.t==="online"){online[pid]=!!d.online;refreshJoined();if(d.online){const s=conns.indexOf(pid);if(s>=0)sendState(s)}}
+  if(d.t==="buzz"){const slot=conns.indexOf(pid);if(slot<0)return;const i=P.findIndex(p=>p.slot===slot);if(i>=0)buzz(i)}
+}
+function refreshJoined(){
+  [0,1,2,3].forEach(i=>{const row=$("n"+i).parentElement;let tag=row.querySelector(".ph");if(!tag){tag=document.createElement("span");tag.className="ph small";row.appendChild(tag)}
+    tag.textContent=conns[i]?(online[conns[i]]?"📱 connected":"📱 offline"):""});
+  const n=conns.filter(p=>p&&online[p]).length;if(client&&client.connected)$("netStatus").textContent=`Online: ${n} phone${n===1?"":"s"} connected.`;
+}
+function stateFor(slot){
+  const i=P.findIndex(p=>p.slot===slot);
+  const roundName=["Waiting room","Round 1 · 9 to win","Round 2 · 4 in a row","Final · Face to face","End of the show"][Math.min(round,4)];
+  if(i<0)return {t:"state",name:$("n"+slot).value,score:0,color:COLORS[slot],round:roundName,mode:"wait",msg:"Waiting for the host to start…"};
+  const p=P[i];let mode="wait",msg="Get ready…";
+  if(round===4){mode=CHAMP===p.name?"you":"out";msg=CHAMP===p.name?"You are the Dental Champion! 🏆":`${CHAMP} is the Dental Champion!`}
+  else if(!p.in){mode="out";msg="You are out. Thanks for playing!"}
+  else if(round===2){ if(r2player===i&&buzzed===i){mode="you";msg="Your turn: answer aloud!"} else {mode="wait";msg="Round 2: listen and wait for your turn."} }
+  else if(buzzed===i){mode="you";msg="You buzzed first! Answer aloud."}
+  else if(buzzed>=0){mode="locked";msg=`${P[buzzed].name} buzzed.`}
+  else if(locked.has(i)){mode="locked";msg="Wrong answer: you can't buzz on this question."}
+  else if(round===1&&p.qual){mode="locked";msg="You are qualified! Wait for Round 2."}
+  else if(canBuzz(i)){mode="open";msg="BUZZ when you know!"}
+  return {t:"state",name:p.name,score:round===2?p.best:p.s,color:p.c,round:roundName,mode,msg};
+}
+/* presenter remote: mirror the host controls and the hidden answer */
+function runCmd(id){
+  if(id.startsWith("theme:")){const t=id.slice(6);const b=[...$("themes").querySelectorAll("button")].find(x=>x.dataset.t===t&&!x.disabled);if(b&&!$("themes").classList.contains("hide"))b.click();return}
+  const b=$("ctl").querySelector("#"+CSS.escape(id))||(id==="start"&&!$("setup").classList.contains("hide")?$("start"):null);
+  if(b&&!b.disabled)b.click();
+}
+let pTimer=null;
+function sendPresenter(){if(!client||!pKey)return;clearTimeout(pTimer);pTimer=setTimeout(()=>{
+  const inSetup=!$("setup").classList.contains("hide"), atEnd=!$("end").classList.contains("hide");
+  const btns=inSetup?[{id:"start",label:"Start the show"}]:[...$("ctl").querySelectorAll("button")].map(b=>({id:b.id,label:b.textContent,cls:b.className}));
+  if(!inSetup&&!$("themes").classList.contains("hide"))$("themes").querySelectorAll("button:not([disabled])").forEach(b=>btns.push({id:"theme:"+b.dataset.t,label:b.textContent}));
+  const st={t:"pres",tag:inSetup?"Waiting room":atEnd?"End of the show":$("tag").textContent,q:atEnd?$("champ").textContent:inSetup?"Players are joining…":$("q").textContent,
+    clues:[...$("clues").children].map(c=>c.textContent),ans:inSetup||atEnd?"":$("ans").textContent,status:$("status").textContent,
+    timer:$("timer").classList.contains("hide")?"":$("timer").textContent,btns:btns.slice(0,8)};
+  if(client&&client.connected&&pKey)seal(pKey,st).then(m=>client.publish(pTopic+"/down",m,{retain:true})).catch(()=>{})},60)}
+new MutationObserver(sendPresenter).observe(document.querySelector(".wrap"),{subtree:true,childList:true,characterData:true,attributes:true,attributeFilter:["class"]});
+$("presBtn").onclick=()=>{if(!client||!client.connected){$("presStatus").textContent="Wait a second: still connecting…";return}
+  const u=baseUrl()+"?presenter="+ROOM+"-"+TOKEN+extra();
+  $("presQr").innerHTML="";try{new QRCode($("presQr"),{text:u,width:160,height:160})}catch(e){}$("presModal").classList.remove("hide")};
+$("presClose").onclick=()=>{$("presModal").classList.add("hide");$("presQr").innerHTML=""};
+
+function sendTo(pid,state){if(client&&client.connected)client.publish(BASE+ROOM+"/down/"+pid,JSON.stringify(state),{retain:true})}
+function sendState(slot){if(conns[slot])sendTo(conns[slot],stateFor(slot))}
+let bTimer=null;
+function broadcast(){clearTimeout(bTimer);bTimer=setTimeout(()=>{for(let s=0;s<4;s++)sendState(s)},0)}
+
+/* ----- presenter phone side ----- */
+async function startPresenter(){
+  const raw=String(params.get("presenter")||""),cut=raw.indexOf("-"),room=raw.slice(0,cut),token=raw.slice(cut+1);
+  $("setup").classList.add("hide");$("steps").classList.add("hide");$("presenter").classList.remove("hide");
+  document.querySelector(".sub").textContent="Presenter remote";
+  if(typeof mqtt==="undefined"||!window.crypto||!crypto.subtle||cut<1||!token){$("rConn").textContent="Online service unavailable.";return}
+  const pc=await presCrypto(token),topic=BASE+room.toUpperCase()+"/p/"+pc.topic;
+  $("rConn").textContent="Connecting…";
+  const bi=Math.min(+(params.get("b")||0),BROKERS.length-1);
+  connectBroker(BROKERS,bi,{will:{topic:topic+"/up",payload:"",qos:0,retain:false}},async(c)=>{
+    const hello=async()=>c.publish(topic+"/up",await seal(pc.key,{t:"phello"}));
+    c.subscribe(topic+"/down");hello();$("rConn").textContent="Connected to the show "+room;
+    c.on("connect",()=>{c.subscribe(topic+"/down");hello();$("rConn").textContent="Connected to the show "+room});
+    c.on("reconnect",()=>{$("rConn").textContent="Reconnecting…"});
+    window.addEventListener("pagehide",async()=>{try{c.publish(topic+"/up",await seal(pc.key,{t:"pbye"}))}catch(e){}});
+    c.on("message",async(t,buf)=>{const d=await open_(pc.key,buf.toString());if(!d||d.t!=="pres")return;
+      $("rTag").textContent=String(d.tag||"")+(d.timer?` · ⏱ ${d.timer}`:"");$("rQ").textContent=String(d.q||"");
+      $("rClues").innerHTML="";(Array.isArray(d.clues)?d.clues:[]).forEach((x,i)=>{const el=document.createElement("div");el.textContent=`Clue ${i+1}: ${x}`;$("rClues").appendChild(el)});
+      $("rAns").textContent=String(d.ans||"—");$("rStatus").textContent=String(d.status||"");
+      $("rBtns").innerHTML="";(Array.isArray(d.btns)?d.btns:[]).forEach(b=>{const el=document.createElement("button");el.textContent=String(b.label||"");
+        const m=String(b.cls||"").match(/\b(ok|bad|gold)\b/);el.className=m?m[1]:"";el.style.minHeight="56px";el.style.fontSize="18px";
+        el.onclick=async()=>{c.publish(topic+"/up",await seal(pc.key,{t:"cmd",id:String(b.id||"")}));try{navigator.vibrate&&navigator.vibrate(30)}catch(x){}};$("rBtns").appendChild(el)});});
+  },()=>{$("rConn").textContent="Online service unreachable on this network: try 4G."});
+}
+
+/* ----- player phone side ----- */
+let pcli=null,myName="",myCode="",myPid="";
+function startPlayer(){
+  $("setup").classList.add("hide");$("steps").classList.add("hide");$("player").classList.remove("hide");
+  document.querySelector(".sub").textContent="Your buzzer";
+  const j=params.get("join");if(j)$("pCode").value=j.toUpperCase();
+  try{$("pName").value=localStorage.getItem("dc_name")||"";myPid=localStorage.getItem("dc_pid2")||""}catch(e){}
+  if(!/^[a-z0-9]{12}$/.test(myPid)){myPid=rnd(12,"abcdefghijklmnopqrstuvwxyz0123456789");try{localStorage.setItem("dc_pid2",myPid)}catch(e){}}
+  $("pGo").onclick=()=>{myCode=$("pCode").value.trim().toUpperCase();myName=$("pName").value.trim();
+    if(myCode.length!==5||!myName){$("pErr").textContent="Type the 5-letter code and your name.";return}
+    try{localStorage.setItem("dc_name",myName)}catch(e){}
+    if(typeof mqtt==="undefined"){$("pErr").textContent="The online service is unavailable on this network.";return}
+    $("pErr").textContent="Connecting…";connectPlayer();};
+  $("pBtn").addEventListener("pointerdown",e=>{e.preventDefault();if($("pBtn").classList.contains("open")&&pcli&&pcli.connected){pcli.publish(BASE+myCode+"/up/"+myPid,JSON.stringify({t:"buzz",at:Date.now()}));$("pBtn").className="big you";$("pBtn").textContent="…";try{navigator.vibrate&&navigator.vibrate(80)}catch(x){}}});
+}
+function connectPlayer(){
+  if(pcli){try{pcli.end(true)}catch(e){}pcli=null}
+  const up=BASE+myCode+"/up/"+myPid, down=BASE+myCode+"/down/"+myPid;
+  const bi=Math.min(+(params.get("b")||0),BROKERS.length-1);
+  let answered=false;
+  connectBroker(BROKERS,bi,{will:{topic:up,payload:JSON.stringify({t:"bye"}),qos:0,retain:false}},(c)=>{
+    pcli=c;
+    const hello=()=>{c.subscribe(down);c.publish(up,JSON.stringify({t:"hello",name:myName}))};
+    hello();
+    c.on("connect",()=>{hello();$("pConn").textContent="Connected to the show "+myCode});
+    c.on("reconnect",()=>{$("pConn").textContent="Connection lost. Reconnecting…"});
+    c.on("message",(t,buf)=>{const d=J(buf.toString());if(!d)return;
+      if(!answered){answered=true;$("pJoin").classList.add("hide");$("pPlay").classList.remove("hide");$("pName2").textContent=myName;$("pConn").textContent="Connected to the show "+myCode}
+      onHostData(d)});
+    setTimeout(()=>{if(!answered){$("pErr").textContent="No answer from the show: check the code on the big screen.";}},8000);
+  },()=>{$("pErr").textContent="Online service unreachable on this network: try 4G or another Wi-Fi."});
+}
+function showJoin(){$("pJoin").classList.remove("hide");$("pPlay").classList.add("hide")}
+function onHostData(d){
+  if(!d||typeof d!=="object")return;
+  if(d.t==="full"){$("pErr").textContent=String(d.msg||"Full");showJoin();try{pcli&&pcli.end(true)}catch(e){};return}
+  if(d.t!=="state")return;
+  $("pName2").textContent=String(d.name||myName);$("pScore").textContent=String(d.score??0);$("pRound").textContent=String(d.round||"");
+  document.querySelector("#pPlay .card").style.borderColor=/^#[0-9a-f]{6}$/i.test(d.color)?d.color:"#34408f";
+  const m=["open","you","locked","out","wait"].includes(d.mode)?d.mode:"wait";
+  $("pBtn").className="big "+(m==="wait"?"":m);$("pBtn").textContent={open:"BUZZ!",you:"YOU!",locked:"LOCKED",out:"OUT",wait:"WAIT"}[m];
+  $("pMsg").textContent=String(d.msg||"");
+}
+
+if(params.has("presenter")) startPresenter(); else if(params.has("join")||params.has("player")) startPlayer(); else startHost();
+}
+</script>
+</body>
+</html>
